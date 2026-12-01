@@ -896,36 +896,43 @@ func execTestFuncs() map[string]any {
 	}
 }
 
-// stdText runs input through text/template. failed is true when parsing or
-// execution returned an error.
-func stdText(test execTest) (out string, failed bool) {
+// execRun is what one engine did with a row: whether the input parsed, what
+// was written, and the text of the execution error, if any.
+type execRun struct {
+	parseFailed bool
+	out         string
+	execErr     string
+}
+
+// stdText runs input through text/template.
+func stdText(test execTest) execRun {
 	tmpl, err := texttemplate.New(test.name).Funcs(execTestFuncs()).Parse(test.input)
 	if err != nil {
-		return "", true
+		return execRun{parseFailed: true}
 	}
 	var b strings.Builder
 	if err := tmpl.Execute(&b, test.data); err != nil {
-		return b.String(), true
+		return execRun{out: b.String(), execErr: err.Error()}
 	}
-	return b.String(), false
+	return execRun{out: b.String()}
 }
 
 // httText runs input through htt in text mode.
-func httText(test execTest) (out string, failed bool) {
+func httText(test execTest) execRun {
 	funcs := execTestFuncs()
 	set, err := htt.NewText[any](test.name).Functions(funcs).Parse(test.input)
 	if err != nil {
-		return "", true
+		return execRun{parseFailed: true}
 	}
 	tree, ok := set.FindTree(test.name)
 	if !ok {
-		return "", true
+		return execRun{parseFailed: true}
 	}
 	var b strings.Builder
 	if err := htt.ExecuteTemplate(&b, tree, test.data, htt.WithFuncs(funcs), htt.WithFinder(set)); err != nil {
-		return b.String(), true
+		return execRun{out: b.String(), execErr: err.Error()}
 	}
-	return b.String(), false
+	return execRun{out: b.String()}
 }
 
 // execDivergences maps a case name to why htt differs from text/template.
@@ -941,8 +948,8 @@ func TestCompatTextExecTests(t *testing.T) {
 		}
 		seen[name] = true
 		t.Run(name, func(t *testing.T) {
-			var got string
-			var gotFailed, panicked bool
+			var got execRun
+			var panicked bool
 			var panicValue any
 			func() {
 				defer func() {
@@ -950,16 +957,18 @@ func TestCompatTextExecTests(t *testing.T) {
 						panicked, panicValue = true, r
 					}
 				}()
-				got, gotFailed = httText(test)
+				got = httText(test)
 			}()
-			want, wantFailed := stdText(test)
-			diverges := panicked || gotFailed != wantFailed || (!gotFailed && got != want)
+			want := stdText(test)
+			// What was written, and the whole text of the error, the bytes
+			// written before a failure included.
+			diverges := panicked || got != want
 			reason, known := execDivergences[name]
 			switch {
 			case panicked && !known:
 				t.Errorf("case %q: htt panicked: %v", name, panicValue)
 			case diverges && !known:
-				t.Errorf("case %q: htt = %q (failed %t), std = %q (failed %t)", name, got, gotFailed, want, wantFailed)
+				t.Errorf("case %q:\n  htt: %+v\n  std: %+v", name, got, want)
 			case !diverges && known:
 				t.Errorf("case %q: no longer diverges (%s); remove it from execDivergences", name, reason)
 			}

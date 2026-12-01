@@ -1911,7 +1911,8 @@ func (s *state) validateArg(paramType reflect.Type, arg reflect.Value) (reflect.
 	}
 	if paramType != nil && arg.Kind() == reflect.Pointer && !arg.Type().AssignableTo(paramType) && arg.Type().Elem().AssignableTo(paramType) {
 		if arg.IsNil() {
-			return missingVal, s.errorf("dereference of nil pointer of type %s", arg.Type())
+			// text/template names the parameter's type, not the pointer's.
+			return missingVal, s.errorf("dereference of nil pointer of type %s", paramType)
 		}
 		arg = arg.Elem()
 	}

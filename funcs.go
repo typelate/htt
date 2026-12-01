@@ -151,10 +151,10 @@ func call(name string, fn reflect.Value, args ...reflect.Value) (reflect.Value, 
 	for i, arg := range args {
 		paramType := argType(typ, i, numIn, dddType)
 		arg = indirectInterface(arg)
-		if !arg.IsValid() && !canBeNil(paramType) {
-			return reflect.Value{}, fmt.Errorf("value is nil; should be of type %s", paramType)
+		var err error
+		if argv[i], err = prepareArg(arg, paramType); err != nil {
+			return reflect.Value{}, fmt.Errorf("arg %d: %w", i, err)
 		}
-		argv[i] = prepareArg(arg, paramType)
 	}
 	return safeCall(fn, argv)
 }
@@ -203,7 +203,7 @@ func index(item reflect.Value, indexes ...reflect.Value) (reflect.Value, error) 
 			}
 			item = item.Index(x)
 		case reflect.Map:
-			idx, err := prepareArgErr(idx, item.Type().Key())
+			idx, err := prepareArg(idx, item.Type().Key())
 			if err != nil {
 				return reflect.Value{}, err
 			}
@@ -471,19 +471,10 @@ func canCompare(v1, v2 reflect.Value) bool {
 	return k1 == reflect.Invalid || k2 == reflect.Invalid
 }
 
-// prepareArg converts value to typ where it can.
-func prepareArg(value reflect.Value, typ reflect.Type) reflect.Value {
-	if !value.IsValid() {
-		return reflect.Zero(typ)
-	}
-	converted, err := prepareArgErr(value, typ)
-	if err != nil {
-		return value
-	}
-	return converted
-}
-
-func prepareArgErr(value reflect.Value, typ reflect.Type) (reflect.Value, error) {
+// prepareArg returns value as an argument of type typ, a nil of that type
+// for no value, or the reason it cannot be one, as text/template's
+// prepareArg does.
+func prepareArg(value reflect.Value, typ reflect.Type) (reflect.Value, error) {
 	if !value.IsValid() {
 		if canBeNil(typ) {
 			return reflect.Zero(typ), nil
