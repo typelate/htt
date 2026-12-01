@@ -107,6 +107,52 @@ func (n *HTMLAttributeNode) String() string {
 	return n.tr.src(n.Start(), n.End())
 }
 
+// ValueStart returns the offset of the first byte of the attribute's value:
+// the byte after the opening quote when the value is quoted. With ValueEnd
+// it bounds the value as written, without its quotes: for class='a b' the
+// two bound a b. The parts in Value keep the quotes, so that each node's
+// String is its source span. An empty value, and an attribute with no
+// value, give ValueStart equal to ValueEnd; the latter at the attribute's
+// End.
+func (n *HTMLAttributeNode) ValueStart() lex.Pos {
+	start, _, _ := n.valueSpan()
+	return start
+}
+
+// ValueEnd returns the offset after the last byte of the attribute's value:
+// the offset of the closing quote when the value is quoted. See ValueStart.
+func (n *HTMLAttributeNode) ValueEnd() lex.Pos {
+	_, end, _ := n.valueSpan()
+	return end
+}
+
+// Quote returns the quote the attribute's value is written in, ' or ". It
+// returns 0 for a value with no quotes and for an attribute with no value.
+func (n *HTMLAttributeNode) Quote() byte {
+	_, _, quote := n.valueSpan()
+	return quote
+}
+
+// valueSpan returns the bounds of the value inside its quotes, and the
+// quote. A quoted value's first part starts with the quote and its last
+// part ends with it.
+func (n *HTMLAttributeNode) valueSpan() (start, end lex.Pos, quote byte) {
+	if !n.HasValue || len(n.Value) == 0 {
+		return n.end, n.end, 0
+	}
+	start, end = n.Value[0].Start(), n.Value[len(n.Value)-1].End()
+	written := n.tr.src(start, end)
+	if written == "" || (written[0] != '"' && written[0] != '\'') {
+		return start, end, 0
+	}
+	quote = written[0]
+	start++
+	if len(written) > 1 && written[len(written)-1] == quote {
+		end--
+	}
+	return start, end, quote
+}
+
 func (n *HTMLAttributeNode) writeTo(sb *strings.Builder) {
 	if n.Namespace != "" {
 		sb.WriteString(n.Namespace)
